@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Engineering Lab 工程工具实验室，展示制造工程、图像分析和数据处理工具。">
+<title>Engineering Lab · 工程工具实验室</title>
+<style>
+:root{color-scheme:light;--bg:#f5f5ef;--paper:#fffef9;--ink:#172823;--muted:#53635d;--line:#cdd6cb;--accent:#1e5a47;--soft:#e0ebde;--plot:#16382e}
+[data-theme=dark]{color-scheme:dark;--bg:#141e1a;--paper:#1c2a24;--ink:#edf5ed;--muted:#b4c6bc;--line:#394d43;--accent:#a7ddbf;--soft:#263d33;--plot:#122c24}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Microsoft YaHei",system-ui,sans-serif}
+a{color:var(--accent);text-underline-offset:4px}
+button,input{font:inherit}
+button,.button{cursor:pointer;border:1px solid var(--line);background:var(--paper);color:var(--ink);padding:.52rem .9rem;border-radius:7px;text-decoration:none;display:inline-block}
+button:hover,.button:hover{border-color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.wrap{width:min(1120px,calc(100% - 40px));margin:auto}
+header{border-bottom:1px solid var(--line)}
+.top,footer,.tools-head,.controls{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.top{min-height:68px}.brand{font-weight:750;text-decoration:none;color:var(--ink);display:flex;align-items:center;gap:.65rem}
+.mark{width:21px;height:21px;display:inline-block;border:2px solid var(--accent);border-radius:50%;background:radial-gradient(circle,var(--accent) 2px,transparent 3px)}
+nav{display:flex;align-items:center;gap:1rem}nav a{text-decoration:none}
+.hero{display:grid;grid-template-columns:1fr minmax(320px,.9fr);gap:clamp(1.5rem,5vw,5rem);align-items:center;padding:clamp(2.4rem,7vw,5.5rem) 0}
+h1{font-size:clamp(2.4rem,5vw,4.4rem);line-height:1.1;letter-spacing:-.07em;margin:.5rem 0 1rem}
+h2,h3,p{margin:0}h2{font-size:1.65rem}h3{font-size:1.19rem}
+.lead{color:var(--muted);max-width:28rem;margin-bottom:1.4rem}
+.primary{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:700}
+.demo{background:var(--paper);border:1px solid var(--line);border-radius:13px;padding:1rem;scroll-margin-top:1rem}
+.demo p{color:var(--muted);font-size:.87rem;margin-bottom:.65rem}
+canvas{width:100%;height:auto;display:block;border-radius:7px;background:var(--plot)}
+.controls{margin-top:.75rem;justify-content:flex-start;gap:.5rem}.controls button{font-size:.87rem}
+.catalog{border-top:1px solid var(--line);padding:1.5rem 0 3rem}
+.tools-head{margin-bottom:.8rem}input[type=search]{max-width:100%;width:18rem;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:.54rem .8rem}
+.filters{display:flex;gap:.5rem;flex-wrap:wrap;margin:0 0 1rem}.filters button[aria-pressed=true]{background:var(--soft);border-color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+article{display:flex;flex-direction:column;gap:.5rem;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:1rem}
+article p,.muted{color:var(--muted)}article small{color:var(--accent);font-weight:700}
+article .action{margin-top:auto;padding-top:.5rem;font-size:.9rem}
+footer{border-top:1px solid var(--line);padding:1rem 0 2rem;font-size:.9rem;color:var(--muted)}
+[hidden]{display:none!important}
+@media(max-width:780px){.hero{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.wrap{width:calc(100% - 28px)}.grid{grid-template-columns:1fr}nav>a{display:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap top">
+<a class="brand" href="./"><span class="mark" aria-hidden="true"></span>Engineering Lab</a>
+<nav aria-label="主导航"><a href="#tools">工具目录</a><button id="theme" type="button" aria-pressed="false">深色模式</button></nav>
+</div></header>
+<main class="wrap">
+<section class="hero" aria-labelledby="title">
+<div><h1 id="title">工程工具实验室</h1><p class="lead">面向制造工程、图像分析和数据处理的个人工具集。浏览项目，或试用二维点位分布演示。</p><a class="button primary" href="#tools">浏览工具 ↓</a></div>
+<section id="demo" class="demo" aria-labelledby="demo-title">
+<h2 id="demo-title">二维点位分布</h2>
+<p id="summary" aria-live="polite">模拟点位，坐标单位为 mm</p>
+<canvas id="plot" width="720" height="420" role="img" aria-label="模拟点位坐标散点图">可导出 CSV 查看各点坐标。</canvas>
+<div class="controls"><button id="regenerate" type="button">生成样本</button><button id="csv" type="button">导出 CSV</button><a class="button" id="offline" hidden download="engineering-lab.html" href="./index.html">下载离线版</a></div>
+</section>
+</section>
+<section class="catalog" id="tools" aria-labelledby="catalog-title">
+<div class="tools-head"><h2 id="catalog-title">工具目录</h2><input id="search" type="search" aria-label="搜索工具" placeholder="按名称或用途搜索"></div>
+<div class="filters" aria-label="按分类筛选">
+<button type="button" data-filter="all" aria-pressed="true">全部</button>
+<button type="button" data-filter="image" aria-pressed="false">图像分析</button>
+<button type="button" data-filter="data" aria-pressed="false">数据处理</button>
+<button type="button" data-filter="visual" aria-pressed="false">可视化</button>
+</div>
+<div class="grid">
+<article data-category="visual"><small>可视化</small><h3>二维点位分布</h3><p>查看模拟点位的空间分布，并导出坐标数据。</p><div class="action"><a href="#demo">运行演示 ↑</a></div></article>
+<article data-category="image"><small>图像分析</small><h3>Particle Workbench</h3><p>用于颗粒图像的观察和分析。</p><div class="action muted">待接入</div></article>
+<article data-category="image"><small>图像分析</small><h3>AM Pin Mura Inspector</h3><p>用于检查 Pin Mura 图像中的不均匀区域。</p><div class="action muted">待接入</div></article>
+<article data-category="visual"><small>可视化</small><h3>Pin 3D Viewer</h3><p>在三维视图中查看 Pin 点位。</p><div class="action muted">待接入</div></article>
+<article data-category="data"><small>数据处理</small><h3>Panel Map 拼接工具</h3><p>将分区 Panel Map 汇总为完整面板视图。</p><div class="action muted">待接入</div></article>
+</div>
+<p id="empty" class="muted" role="status" hidden>没有找到匹配的工具。试试其他关键词或分类。</p>
+</section>
+</main>
+<footer class="wrap"><span>Engineering Lab</span><a href="https://github.com/weng62906-hue/engineering-toolbox">GitHub 仓库 ↗</a></footer>
+<script>
+const root = document.documentElement;
+const themeButton = document.querySelector('#theme');
+function setTheme(theme) {
+  root.dataset.theme = theme;
+  themeButton.setAttribute('aria-pressed', String(theme === 'dark'));
+}
+try {
+  setTheme(localStorage.getItem('engineering-lab-theme') === 'dark' ? 'dark' : 'light');
+} catch {}
+themeButton.addEventListener('click', () => {
+  const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  setTheme(theme);
+  try { localStorage.setItem('engineering-lab-theme', theme); } catch {}
+});
+
+const search = document.querySelector('#search');
+const filters = [...document.querySelectorAll('[data-filter]')];
+const cards = [...document.querySelectorAll('[data-category]')];
+const empty = document.querySelector('#empty');
+let category = 'all';
+function filterCards() {
+  const terms = search.value.trim().toLowerCase().split(/\s+/);
+  for (const card of cards) {
+    const matches = terms.every(term => card.textContent.toLowerCase().includes(term));
+    card.hidden = !matches || (category !== 'all' && card.dataset.category !== category);
+  }
+  empty.hidden = cards.some(card => !card.hidden);
+}
+search.addEventListener('input', filterCards);
+for (const filter of filters) {
+  filter.addEventListener('click', () => {
+    category = filter.dataset.filter;
+    for (const button of filters) {
+      button.setAttribute('aria-pressed', String(button === filter));
+    }
+    filterCards();
+  });
+}
+
+const canvas = document.querySelector('#plot');
+const context = canvas.getContext('2d');
+let points = [];
+let sample = 0;
+function generateSample() {
+  points = Array.from({length: 120}, (_, index) => {
+    const angle = Math.random() * Math.PI * 2;
+    const radius = Math.sqrt(Math.random()) * 42;
+    return {
+      id: index + 1,
+      x: Number((Math.cos(angle) * radius).toFixed(2)),
+      y: Number((Math.sin(angle) * radius).toFixed(2))
+    };
+  });
+
+  sample++;
+  document.querySelector('#summary').textContent =
+    '样本 ' + sample + ' · ' + points.length + ' 个模拟点 · 单位 mm';
+  if (!context) return;
+  const {width, height} = canvas;
+  const cx = width / 2;
+  const cy = height / 2;
+  const scale = 3.7;
+  context.clearRect(0, 0, width, height);
+  context.strokeStyle = '#4c7662';
+  context.fillStyle = '#d0eadb';
+  context.font = '16px monospace';
+  for (let tick = -40; tick <= 40; tick += 20) {
+    const x = cx + tick * scale;
+    const y = cy - tick * scale;
+    context.beginPath();
+    context.moveTo(x, 28);
+    context.lineTo(x, height - 30);
+    context.moveTo(95, y);
+    context.lineTo(width - 75, y);
+    context.stroke();
+    context.fillText(String(tick), x - 11, height - 10);
+    context.fillText(String(tick), 53, y + 5);
+  }
+  context.fillText('x', width - 55, cy + 5);
+  context.fillText('y', cx + 11, 23);
+  context.fillStyle = '#b9f1c8';
+  for (const {x, y} of points) {
+    context.beginPath();
+    context.arc(cx + x * scale, cy - y * scale, 3.7, 0, Math.PI * 2);
+    context.fill();
+  }
+}
+document.querySelector('#regenerate').addEventListener('click', generateSample);
+document.querySelector('#csv').addEventListener('click', () => {
+  const rows = ['id,x_mm,y_mm', ...points.map(({id, x, y}) => [id, x.toFixed(2), y.toFixed(2)].join(','))];
+  const url = URL.createObjectURL(new Blob([rows.join('\r\n') + '\r\n'], {type: 'text/csv'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'point-map-sample-' + sample + '.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+document.querySelector('#offline').hidden = !['http:', 'https:'].includes(location.protocol);
+generateSample();
+</script>
+</body>
+</html>
