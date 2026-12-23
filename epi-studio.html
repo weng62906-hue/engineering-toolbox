@@ -5049,13 +5049,107 @@ html,body{overflow:hidden;width:100%;height:100%;overscroll-behavior:none}
 
 (()=>{
 const $=i=>document.getElementById(i),T=THREE,r=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true}),s=new T.Scene(),cam=new T.PerspectiveCamera(31,1,.01,160),o=new T.OrbitControls(cam,r.domElement);
-document.body.append(r.domElement);r.outputEncoding=T.sRGBEncoding;r.setPixelRatio(Math.min(devicePixelRatio,innerWidth<900?1.25:1.6));r.shadowMap.enabled=!matchMedia('(pointer:coarse)').matches;r.shadowMap.type=T.PCFSoftShadowMap;r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=1.02;
-const studio=new T.Scene();studio.background=new T.Color(0x586573);
-for(let [x,y,z,w,h,v] of [[-4,2,2,2,6,4],[3,1,-2,1,7,5],[0,5,0,6,3,3],[1,1,5,3,5,1.2],[-1,0,-4,2,6,2]]){
-let a=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({color:new T.Color(v,v,v)}));a.position.set(x,y,z);a.lookAt(0,0,0);studio.add(a)}
-let pm=new T.PMREMGenerator(r);s.environment=pm.fromScene(studio,.06).texture;pm.dispose();
-let sun=new T.DirectionalLight(0xfff5e5,1.04);sun.position.set(-3,6,4);sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-2.7,right:2.7,top:3.6,bottom:-2,near:.2,far:14});sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.0016;sun.shadow.bias=-.00012;s.add(sun,new T.HemisphereLight(0xeaf4ff,0x706660,.46));
-let floor=new T.Mesh(new T.PlaneGeometry(30,30),new T.ShadowMaterial({opacity:.09}));floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;s.add(floor);
+document.body.append(r.domElement);r.outputEncoding=T.sRGBEncoding;const touchGPU = matchMedia('(pointer:coarse)').matches;
+const textureSamples = Math.min(8, r.capabilities.getMaxAnisotropy());
+function setRenderSize() {
+  const budget = touchGPU ? 1650000 : 4300000;
+  const target = touchGPU ? Math.min(2, devicePixelRatio) : Math.max(1.5, devicePixelRatio);
+  const scale = Math.min(target, Math.sqrt(budget / (innerWidth * innerHeight)));
+  if (r.getPixelRatio() !== scale) r.setPixelRatio(scale);
+  r.setSize(innerWidth, innerHeight);
+}
+r.shadowMap.enabled = !touchGPU;
+r.shadowMap.type = T.PCFSoftShadowMap;
+r.toneMapping = T.ACESFilmicToneMapping;
+r.toneMappingExposure = 1.03;
+
+// White softboxes and dark gaps provide long reflections on polished tubing.
+const studio = new T.Scene();
+studio.background = new T.Color(.068, .086, .118);
+for (const [x,y,z,w,h,power] of [
+  [-4, 2,-2, 2.4,6, 4], [-4,2,.1,.48,6,2.8],
+  [3,2,-4, 1.3,6,5], [3,1,3, 1,5,3.5],
+  [0,5,0, 6,2.6,3.6], [1,1,5, 3,4,1.15], [0,-4,0, 9,9,.27]
+]) {
+  const light = new T.Mesh(new T.PlaneGeometry(w,h),
+    new T.MeshBasicMaterial({color:new T.Color(power*.94,power,power*1.06)}));
+  light.position.set(x,y,z);
+  light.lookAt(0,0,0);
+  studio.add(light);
+}
+const pm = new T.PMREMGenerator(r);
+s.environment = pm.fromScene(studio,.035).texture;
+pm.dispose();
+studio.children.forEach(a => { a.geometry.dispose(); a.material.dispose(); });
+
+const sun = new T.DirectionalLight(0xfff4e6,1.48);
+sun.position.set(-8,10,2.1);
+sun.target.position.set(-1.8,1.6,0);
+sun.castShadow = true;
+Object.assign(sun.shadow.camera,{left:-5.6,right:5.6,top:5.4,bottom:-5.4,near:.3,far:22});
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.normalBias = .004;
+sun.shadow.bias = -.00017;
+const rimLight = new T.DirectionalLight(0xc4defe,.65);
+rimLight.position.set(3,4,-5);
+s.add(sun,sun.target,rimLight,new T.HemisphereLight(0xeaf4ff,0x79736e,.28));
+const floor = new T.Mesh(new T.PlaneGeometry(36,36),
+  new T.ShadowMaterial({color:0x293d53,opacity:.115,depthWrite:false}));
+floor.rotation.x = -Math.PI/2;
+floor.receiveShadow = true;
+s.add(floor);
+
+// These colour swatches are sRGB. The bundled Three.js version expects linear values.
+const finishes = new Map();
+function finish(colors,metalness,roughness,envMapIntensity) {
+  for (const color of colors) finishes.set(color,{metalness,roughness,envMapIntensity});
+}
+finish([0xe1e4e9,0xe1e8ef],.14,.39,.36);
+finish([0xb0c2cd,0x8699a8,0x84959f,0xc0cbd2,0x93a1ad],.83,.245,.89);
+finish([0x707d88,0x344652,0x607484],.66,.325,.7);
+finish([0x111a23,0x17202b,0x293443,0x283948],.21,.4,.39);
+finish([0xbe9251,0xcf8531],.76,.23,.78);
+finish([0x142857,0x566581],.72,.135,.56);
+finish([0x008e86,0x00a998,0x39ebba],.24,.29,.52);
+function equipmentMaterial(color) {
+  const surface = finishes.get(color) || {metalness:.38,roughness:.32,envMapIntensity:.55};
+  return new T.MeshStandardMaterial({color:new T.Color(color).convertSRGBToLinear(),...surface});
+}
+
+// Project the edge bands of a subdivided box onto a rounded inner box.
+// Face centres remain flat, with continuous normals across the corner seams.
+const panelCache = new Map();
+function panelGeometry(w,h,d) {
+  const key = [w,h,d].join('/');
+  if (panelCache.has(key)) return panelCache.get(key);
+  const small = Math.min(w,h,d);
+  const segments = small < .012 ? 1 : small < .042 || touchGPU ? 3 : 5;
+  const geometry = new T.BoxGeometry(w,h,d,segments,segments,segments);
+  if (segments > 1) {
+    const radius = Math.min(.014, small*.27);
+    const half = new T.Vector3(w,h,d).multiplyScalar(.5);
+    const core = half.clone().subScalar(radius);
+    const {position,normal} = geometry.attributes;
+    const point = new T.Vector3(), center = new T.Vector3(), direction = new T.Vector3();
+    for (let i=0; i<position.count; i++) {
+      point.fromBufferAttribute(position,i);
+      for (const axis of ['x','y','z']) {
+        const t = Math.round(point[axis]/half[axis]*segments);
+        const band = (Math.abs(t)-1)/(segments-1);
+        center[axis] = Math.sign(t)*core[axis];
+        direction[axis] = Math.sign(t)*band;
+      }
+      direction.normalize();
+      point.copy(center).addScaledVector(direction,radius);
+      position.setXYZ(i,point.x,point.y,point.z);
+      normal.setXYZ(i,direction.x,direction.y,direction.z);
+    }
+  }
+  panelCache.set(key,geometry);
+  return geometry;
+}
+
 const names='Cable:线束接口 CapCable:电源面板 Drive:基座驱动 Spindle:主轴 Susceptor:晶圆基座 Mount:安装板 LinerA:上衬垫 LinerB:下衬垫 Dome:上盖压环 Glass:穹顶 Bank:加热总成 Lamp:分区热源 Injector:气体注射器 Tray:电源托架 Unit:电源模块 BaseRing:下盖 Upper:上部检修盖 Lower:下部检修门 Panel:控制柜门 Side:右侧板 Rear:后检修盖 Back:后背板 Roof:顶盖 Column:左侧板 Shell:前炉壳 Fiber:前隔热层 Glass:穹顶 Coil:加热元件 Jacket:炉壳 Insulation:保温层 Quartz:石英反应管 Heater:加热元件 Wafer:硅晶圆 Boat:晶舟端板 Rod:晶舟支柱 Baffle:隔热片 Drive:基座驱动 Screw:滚珠丝杠 Nut:丝杠螺母 Crosshead:升降横梁 Arm:托臂 Bridge:支承梁 Track:导轨 Slide:滑轨 Carriage:滑块 Seal:密封座 Pedestal:隔热基座 Door:炉门 Bolt:紧固螺栓 Flange:炉口法兰 Cap:炉顶盖 Supply:供气支路 Manifold:汇流管 Valve:隔离阀 Gauge:压力表 MFC:质量流量控制器 Filter:过滤器 Fitting:管接头 Wire:控制线束 Terminal:接线端子 PLC:控制器模块 Breaker:断路器 SSR:功率模块 DIN:安装导轨 Duct:线槽 Trunk:竖向线槽 Power:加热线缆 Probe:加热区接口 Pump:排气泵 Clamp:管箍 Trap:捕集器 Exhaust:排气主管 Cool:冷却管路 Coupling:冷却接头 Shelf:隔板 Frame:立柱 Liner:内衬 Divider:柜体背板 Support:炉体支撑 Fin:散热片 Bearing:轴承座 Base:底座 Foot:支脚 Deck:底板 Rack:安装架 Beacon:信号灯 Console:操作面板 Screen:工控屏 Key:按钮 Vent:百叶窗 Header:饰板 Accent:指示条 Zone:温区显示 Status:状态栏';
 const dict=Object.fromEntries(names.split(' ').map(x=>x.split(':'))),groups=['Upper','Lower','Panel Vent Console Screen Zone Status Key','Side','Rear Back Liner','Roof Beacon Header Accent Unit Tray CapCable','Column','Bank Lamp Power','Glass Dome LinerA'],labels=['上部面板','下部检修门','电控及气柜门','右侧盖板','后检修板','顶部外罩','左侧盖板','加热组件及引线','穹顶及上衬垫'],boxes=[],parts=[],dims=[0,0,0,0,0,0,0,0,0],dirs=[[0,0,1],[0,0,1],[0,0,1],[1,0,0],[0,0,-1],[0,1,0],[-1,0,0],[0,1,0],[0,1,0]];
 let dirty=true,travel=null,move=null,selected=null,mode=0;
@@ -5075,7 +5169,7 @@ function focus(i,instant=false){mode=i;if(i!==4&&i!==5){playing=false;thermal=fa
 let end=new T.Vector3(...t),v=new T.Vector3(...d).multiplyScalar(Math.max(1,(i===0?1.68:.77)/cam.aspect));travel={start:performance.now(),a:o.target.clone(),b:cam.position.clone().sub(o.target),end,v};if(instant){cam.position.copy(end).add(v);o.target.copy(end);travel=null;o.update()}}
 presets.forEach(([title],i)=>{let b=document.createElement('button');b.textContent=title;b.onclick=()=>focus(i);$('views').append(b)});
 o.addEventListener('start',()=>travel=null);o.addEventListener('change',()=>dirty=true);
-onresize=()=>{r.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();dirty=true};onresize();
+onresize=()=>{setRenderSize();cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();dirty=true};onresize();
 function decal(parent,txt,w,h,x,y,z){
 let cv=document.createElement('canvas');cv.width=512;cv.height=128;let ctx=cv.getContext('2d');ctx.fillStyle='#162835';ctx.fillRect(0,0,512,128);ctx.fillStyle='#f3f8ff';ctx.font='bold 56px Arial';ctx.textAlign='center';ctx.fillText(txt,256,84);let tex=new T.CanvasTexture(cv);tex.encoding=T.sRGBEncoding;
 let a=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tex}));a.position.set(x,y,z);parent.add(a)}
@@ -5221,7 +5315,7 @@ function courseFrame(dt){if(cam.view&&(cam.view.fullWidth!==innerWidth||cam.view
  if(dirty){for(let a of parts)a.visible=pick.includes(a);anim(tau);annotate()}
 }
 function score(){ $('score').textContent='已答对 '+passed.size+' / 5 课'}
-function openStudy(i){phoneLayout(true);routeScene.visible=false;
+function openStudy(i){phoneLayout(true);floor.position.y=0;routeScene.visible=false;
  clearStudy();select(null);playing=false;thermal=false;dots.forEach(d=>d.a.visible=false);rings.forEach(r=>r.visible=false);parts.forEach(a=>{if(a.userData.n==='Lamp')a.material.emissive.setHex(0);a.position.set(0,0,0);if(a.userData.k>=0){a.material.opacity=a.userData.n==='Glass'?.16:1;a.material.transparent=a.userData.n==='Glass'}});
  lesson=i;tau=0;running=readyForVoice||navigator.userActivation?.isActive===true;fault=false;document.body.classList.add('study');let v=course[i];$('title').textContent=v[0];$('desc').textContent=v[2];$('legend').innerHTML='━ '+v[3]+'　<span style="color:#bd5722">┄ '+v[4]+'</span>';$('question').textContent=v[6];$('choices').innerHTML='';$('answer').textContent='';
  v[7].forEach((txt,k)=>{let b=document.createElement('button');b.textContent=txt;b.onclick=()=>{let ok=k===v[8];b.className=ok?'good':'bad';$('answer').textContent=ok?'正确。'+v[9]:'再想想。切换异常对照，比较两条曲线。';if(ok){passed.add(i);score();try{localStorage.setItem('epi-fse-v1',JSON.stringify([...passed]))}catch{}}};$('choices').append(b)});
@@ -5307,11 +5401,11 @@ function viewShift(){
 let routing=false,routeScene,routeTime=0,routePlay=false,routeMode=0,routeRender,routeDirty=true,drawPath=false,skinMode=0,coverTick,coverMode,applySkin,restoreSkin,parkCell;
 const stageTitles=['片盒取片','对准交接','过渡腔抽气','送入工艺腔',isRTP?'快速热处理':'外延生长','移至冷却位','送回过渡腔','恢复压力','归还片盒'];
 function buildRoute(){
- const S=routeScene=new T.Group();s.add(S);sun.shadow.camera.left=-6.8;sun.shadow.camera.updateProjectionMatrix();
+ const S=routeScene=new T.Group();s.add(S);
  const navy=0x244357,alu=0xb0c2cd,teal=0x008e86,gold=0xcf8531,black=0x293443,ivory=0xe1e8ef;
  const group=(parent=S)=>{let g=new T.Group();parent.add(g);return g};
- function mesh(geo,c,x,y,z,parent=S){let a=new T.Mesh(geo,new T.MeshStandardMaterial({color:c,metalness:.42,roughness:.34,envMapIntensity:.56}));a.castShadow=a.receiveShadow=true;a.position.set(x,y,z);parent.add(a);return a}
- const b=(x,y,z,w,h,d,c,parent)=>mesh(new T.BoxGeometry(w,h,d),c,x,y,z,parent);
+ function mesh(geo,c,x,y,z,parent=S){let a=new T.Mesh(geo,equipmentMaterial(c));a.castShadow=a.receiveShadow=true;a.position.set(x,y,z);parent.add(a);return a}
+ const b=(x,y,z,w,h,d,c,parent)=>mesh(panelGeometry(w,h,d),c,x,y,z,parent);
  const cy=(x,y,z,r,h,c,parent)=>mesh(new T.CylinderGeometry(r,r,h,56),c,x,y,z,parent);
  const F=-5.13,A=-3.9,L=-2.67,V=-1.44,P=-.21,D=1.23,Z=-.983,H=1.71;
  const pos=[[F,0],[A,Z],[L,0],[P,0],[V,Z]];
@@ -5350,19 +5444,19 @@ function buildRoute(){
  backlight.visible=false;
  const backOff=parts.filter(a=>['Lamp','Bank','Socket','Contact','Reflector','Pyro','Optic','Collar','Spindle'].includes(a.userData.n));
  function body(g,x,y,z,w,h,d,col=stone){
-  let a=b(x,y,z,w,h,d,col,g);let e=new T.LineSegments(new T.EdgesGeometry(a.geometry),new T.LineBasicMaterial({color:0x48576a,transparent:true,opacity:.26}));a.add(e);return a
+  return b(x,y,z,w,h,d,col,g)
  }
  function nameplate(g,x,y,z,w,label){
   let tex=document.createElement('canvas');tex.width=640;tex.height=96;
   let c=tex.getContext('2d');c.fillStyle='#f5f6fa';c.fillRect(0,0,640,96);c.fillStyle='#b51032';c.fillRect(9,17,9,64);c.fillStyle='#253548';c.font='bold 48px Arial, Microsoft YaHei';c.fillText(label,33,65);
-  let tagTexture=new T.CanvasTexture(tex);tagTexture.encoding=T.sRGBEncoding;let a=new T.Mesh(new T.PlaneGeometry(w,.15*w),new T.MeshBasicMaterial({map:tagTexture,toneMapped:false}));a.position.set(x,y,z);g.add(a)
+  let tagTexture=new T.CanvasTexture(tex);tagTexture.encoding=T.sRGBEncoding;tagTexture.anisotropy=textureSamples;let a=new T.Mesh(new T.PlaneGeometry(w,.15*w),new T.MeshBasicMaterial({map:tagTexture,toneMapped:false}));a.position.set(x,y,z);g.add(a)
  }
  function feet(g,x,z,w,d){
   body(g,x,.112,z,w-.06,.124,d-.05,graphite);
   for(let i of [-1,1])for(let j of [-1,1])cy(x+i*(w/2-.096),.043,z+j*(d/2-.084),.051,.086,edge,g)
  }
  function vents(g,x,y,z,w,axis=0){
-  for(let k=0;k<8;k++)b(x,y+k*.021,z,axis?.009:w,.009,axis?w:.009,graphite,g)
+  for(let k=0;k<8;k++)b(x,y+k*.021,z,axis?.009:w,.009,axis?w:.009,edge,g)
  }
  const outline=group(S),kScale=.59;
  outline.scale.setScalar(1/kScale);outline.rotation.y=-Math.PI/2;
@@ -5431,7 +5525,7 @@ function buildRoute(){
   }
   for(let k of [-1,1]){
    body(g,x+w*.243*k,h/2+.083,z+d/2,w*.476,h-.204,.024);
-   b(x+k*.043,h*.51,z+d/2+.024,.018,.147,.02,ink,g);
+   
    body(g,x+j*w/2,h/2+.088,z+k*d*.247,.029,h-.2,d*.48);
   }
   body(g,x,h/2+.083,z-d/2,w,h-.2,.02);
@@ -5482,12 +5576,12 @@ function buildRoute(){
   }
 
   const bay=group(fixed);bay.userData.zone=j===1?8:7;bay.position.set(x,.218,isRTP?-1.17:-.59);
-  const size=isRTP?.551:.89;bay.scale.setScalar(size);
+  if(j===1)bay.rotation.y=Math.PI/2;const size=isRTP?.551:.89;bay.scale.setScalar(size);
   for(let a of parts){
    const n=a.userData.n;
    if(!(j===1?['PLC','SSR','Breaker','Terminal','Wire','DIN','Trunk','Duct','Unit']:['Supply','Gauge','Valve','MFC','Filter','Fitting','Rack','Pump','Coupling']).includes(n))continue;
    let bb=new T.Box3().setFromBufferAttribute(a.geometry.attributes.position);if(bb.min.x<.21)continue;
-   const m=new T.Mesh(a.geometry,a.material.clone());m.position.set(-.46,-.2,0);bay.add(m);
+   const m=new T.Mesh(a.geometry,a.material.clone());m.position.set(-.46,j===1?-1.3:-.2,0);bay.add(m);
   }
   for(let side of [-1,1])body(bay,side*.238,.666,0,.026,1.3,.683,edge);
   for(let y of [.033,1.28])body(bay,0,y,0,.47,.018,.691,edge);
@@ -5621,7 +5715,6 @@ function buildRoute(){
  pipe([[L-.14,.596,.558],[L-.23,.596,.558],[L-.26,.53,.558],[L-.26,.28,.558],[L-.26,.23,.48],[L-.26,.23,.32]],.021,steel);
  const gauge=group(vacDetail);gauge.position.set(L-.158,1.574,.338);
  for(let [d,h,z,c] of [[.019,.13,-.04,steel],[.06,.037,.028,graph],[.052,.01,.05,ivory]])cy(0,0,z,d,h,c,gauge).rotation.x=Math.PI*.5;
- for(let i=0;i<9;i++){let w=(i-4)*.56;b(.041*Math.sin(w),.041*Math.cos(w),.056,.003,.009,.002,graph,gauge).rotation.z=-w}
  const needle=group(gauge);b(0,.017,.059,.003,.044,.003,0xa23821,needle);
  const pmDetail=group();pmDetail.userData.zone=6;
  cy(P,1.17,0,.202,.394,graph,pmDetail);
@@ -5645,7 +5738,7 @@ function buildRoute(){
   for(let k=0;k<6;k++)b((l-1)*.6,.258+k*.024,1.736,.267,.009,.018,graph,fixed)
  }
  const screen=document.createElement('canvas');screen.width=384;screen.height=256;
- const screenMap=new T.CanvasTexture(screen);screenMap.encoding=T.sRGBEncoding;
+ const screenMap=new T.CanvasTexture(screen);screenMap.encoding=T.sRGBEncoding;screenMap.anisotropy=textureSamples;
  const display3d=new T.Mesh(new T.PlaneGeometry(.288,.207),new T.MeshBasicMaterial({map:screenMap,toneMapped:false}));display3d.position.set(-1.09,1.327,1.49);front.add(display3d);
  let lastScreen='';
  function updateDetails(level,step,u,heat){
@@ -5667,9 +5760,447 @@ function buildRoute(){
  }
 
 
+// Coordinates in outline are cabinet-local. Chamber parts use the transport frame.
+const serviceTeal = 0x007e80;
+function surfaceMap(width,height,paint) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  paint(canvas.getContext('2d'));
+  const map = new T.CanvasTexture(canvas);
+  map.encoding = T.sRGBEncoding;
+  map.anisotropy = textureSamples;
+  return map;
+}
+const silicon = surfaceMap(512,512,ctx=>{
+  const tint = ctx.createLinearGradient(48,0,464,512);
+  tint.addColorStop(0,'#9ca6cf');
+  tint.addColorStop(.26,'#8090af');
+  tint.addColorStop(.45,'#b9eaff');
+  tint.addColorStop(.52,'#ebf7ff');
+  tint.addColorStop(.67,'#9baac5');
+  tint.addColorStop(.83,'#897fb8');
+  tint.addColorStop(1,'#b6cce4');
+  ctx.fillStyle = tint;
+  ctx.fillRect(0,0,512,512);
+});
+function polishWafer(part) {
+  Object.assign(part.material,{map:silicon,metalness:.66,roughness:.185,envMapIntensity:.52});
+  part.material.color.setHex(0x435b80).convertSRGBToLinear();
+}
+function decal(parent,x,y,z,w,h,map,angle=0) {
+  const material = new T.MeshBasicMaterial({map,toneMapped:false});
+  const plate = new T.Mesh(new T.PlaneGeometry(w,h),material);
+  plate.position.set(x,y,z);
+  plate.rotation.y = angle;
+  parent.add(plate);
+  return plate;
+}
+function instrumentPlate(parent,x,y,z,w,title,angle=0) {
+  const map = surfaceMap(512,112,ctx=>{
+    ctx.fillStyle = '#203644';
+    ctx.fillRect(0,0,512,112);
+    ctx.fillStyle = '#18b8b0';
+    ctx.fillRect(0,0,18,112);
+    ctx.fillStyle = '#eef7fc';
+    ctx.font = 'bold 64px Arial';
+    ctx.fillText(title,42,80,448);
+  });
+  return decal(parent,x,y,z,w,w*112/512,map,angle);
+}
+
+// A soft contact patch stays below each fixed plinth even with mobile shadows off.
+const occlusion = surfaceMap(256,256,ctx=>{
+  ctx.fillStyle = '#132b40';
+  ctx.filter = 'blur(15px)';
+  ctx.fillRect(36,36,184,184);
+});
+for (const [x,z,w,d] of [[0,1.21,2.1,1.16],[0,-.52,1.23,2.4],[-1.08,-.58,.86,1.5],[1.08,-.58,.86,1.5]]) {
+  const shadow = decal(fixed,x,0,z,w*1.47,d*1.47,occlusion);
+  shadow.rotation.x = -Math.PI/2;
+  Object.assign(shadow.material,{transparent:true,depthWrite:false,opacity:.26});
+  shadow.raycast = ()=>{};
+}
+
+// Batch identical fasteners within each removable assembly.
+function fasteners(parent,locations,radius,axis='y') {
+  const head = new T.InstancedMesh(new T.CylinderGeometry(radius,radius,radius*.72,12),
+    equipmentMaterial(steel),locations.length);
+  const socket = new T.InstancedMesh(new T.CylinderGeometry(radius*.51,radius*.51,radius*.1,6),
+    equipmentMaterial(ink),locations.length);
+  const pose = new T.Object3D();
+  if (axis==='z') pose.rotation.x = Math.PI/2;
+  locations.forEach(([x,y,z],i)=>{
+    pose.position.set(x,y,z);
+    pose.updateMatrix();
+    head.setMatrixAt(i,pose.matrix);
+    pose.position[axis] += radius*.39;
+    pose.updateMatrix();
+    socket.setMatrixAt(i,pose.matrix);
+  });
+  parent.add(head,socket);
+}
+function boltCircle(parent,x,y,z,r,count,headRadius) {
+  const points = [];
+  for (let i=0;i<count;i++) {
+    const a = 2*Math.PI*i/count;
+    points.push([x+r*Math.cos(a),y,z+r*Math.sin(a)]);
+  }
+  fasteners(parent,points,headRadius);
+}
+function trimRing(parent,x,y,z,r,thickness,color) {
+  const ring = mesh(new T.TorusGeometry(r,thickness,8,96),color,x,y,z,parent);
+  ring.rotation.x = Math.PI/2;
+  return ring;
+}
+
+const grille = surfaceMap(512,512,ctx=>{
+  ctx.fillStyle = '#1d2b36';
+  ctx.fillRect(0,0,512,512);
+  ctx.translate(256,256);
+  for (let i=0;i<9;i++) {
+    ctx.rotate(Math.PI*2/9);
+    ctx.fillStyle = '#40505b';
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+    ctx.bezierCurveTo(70,-60,180,-90,236,-20);
+    ctx.quadraticCurveTo(224,33,196,58);
+    ctx.quadraticCurveTo(134,6,0,0);
+    ctx.fill();
+  }
+  for (let r=40;r<244;r+=19) {
+    ctx.beginPath();
+    ctx.arc(0,0,r,0,Math.PI*2);
+    ctx.strokeStyle = '#8697a1';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#81919c';
+  for (let i=0;i<4;i++) {
+    ctx.rotate(Math.PI/2);
+    ctx.fillRect(-5,0,10,249);
+  }
+  ctx.beginPath();
+  ctx.arc(0,0,36,0,Math.PI*2);
+  ctx.fill();
+});
+function fan(parent,x,y,z,size) {
+  b(x,y,z,size+.036,.016,size+.036,edge,parent);
+  const face = decal(parent,x,y+.0085,z,size,size,grille);
+  face.rotation.x = -Math.PI/2;
+  const corners = [];
+  for (const i of [-1,1]) for (const j of [-1,1]) {
+    corners.push([x+i*size*.455,y+.011,z+j*size*.455]);
+  }
+  fasteners(parent,corners,.009);
+}
+function doorHandle(parent,x,y,z) {
+  b(x,y,z,.048,.207,.012,graphite,parent);
+  for (const end of [-1,1]) b(x,y+end*.078,z+.022,.03,.029,.045,steel,parent);
+  cy(x,y,z+.048,.012,.177,alu,parent);
+}
+for (const {g,id,axis} of skins) {
+  if (id===3) {
+    const sign = Math.sign(axis.x), x = sign*1.08;
+    const title = sign<0?'GAS':'POWER';
+    const outer = group(g);
+    outer.position.set(x+sign*.43,0,-.58);
+    outer.rotation.y = sign*Math.PI/2;
+    b(x,2.876,-.58,.851,.018,1.456,graphite,g);
+    const interior = group(g);
+    interior.position.set(sign*.638,0,-.58);
+    interior.rotation.y = -sign*Math.PI/2;
+    b(0,2.674,.002,1.437,.026,.012,serviceTeal,interior);
+    b(0,1.985,.003,.012,1.31,.009,edge,interior);
+    b(0,1.348,.003,1.437,.012,.009,edge,interior);
+    fasteners(interior,[-.653,.653].flatMap(z=>[1.404,2.57].map(y=>[z,y,.005])),.011,'z');
+    b(x,1.537,.152,.012,2.693,.012,edge,g);
+    b(x,2.674,.166,.819,.026,.012,serviceTeal,g);
+    instrumentPlate(g,x-.18,2.777,.166,.31,title);
+    const screws = [];
+    for (const k of [-1,1]) {
+      doorHandle(g,x+k*.043,1.484,.17);
+      for (const y of [.51,1.47,2.535]) {
+        b(x+k*.403,y,.17,.032,.103,.023,edge,g);
+        screws.push([x+k*.403,y+.029,.184],[x+k*.403,y-.029,.184]);
+      }
+      for (const y of [.26,2.825]) screws.push([x+k*.356,y,.167]);
+      fan(g,x,2.951,-.58+k*.318,.402);
+      doorHandle(outer,k*.071,1.404,.02);
+      for (const y of [.42,1.404,2.55]) b(k*.68,y,.019,.028,.099,.023,edge,outer);
+      b(k*.361,1.527,.015,.682,.012,.008,edge,outer);
+      b(k*.361,.379,.021,.522,.171,.016,graphite,outer);
+      for (let n=0;n<6;n++) b(k*.361,.32+n*.024,.034,.482,.009,.014,edge,outer);
+    }
+    fasteners(g,screws,.009,'z');
+    b(0,1.53,.001,.021,2.706,.017,graphite,outer);
+    b(0,2.674,.018,1.411,.026,.009,serviceTeal,outer);
+    b(0,2.198,.015,.943,.205,.004,ink,outer);
+    instrumentPlate(outer,-.43,2.777,.019,.393,title);
+    b(x,.235,.165,.822,.025,.012,edge,g);
+    b(x,.374,.163,.614,.175,.004,ink,g);
+  }
+  if (id===4) {
+    b(0,2.837,-1.382,1.212,.027,.72,graphite,g);
+    b(0,2.67,-1.008,1.169,.026,.013,serviceTeal,g);
+    instrumentPlate(g,0,2.768,-1.008,.405,'EPI  /  PM');
+    for (const k of [-1,1]) {
+      fan(g,k*.274,2.913,-1.37,.337);
+      b(k*.572,1.46,-1.747,.033,2.71,.021,edge,g);
+      b(k*.28,2.472,-1.75,.414,.269,.014,graphite,g);
+      for (let i=0;i<9;i++) b(k*.28,2.375+i*.024,-1.763,.385,.011,.019,edge,g);
+    }
+    b(0,1.455,-1.749,.011,2.74,.014,edge,g);
+  }
+}
+
+// Front end and load port details follow their respective removable covers.
+b(0,1.867,1.449,2.027,.029,.012,serviceTeal,front);
+for (const sign of [-1,1]) b(sign*.183,1.269,1.449,.021,.354,.019,graphite,front);
+b(0,1.899,1.432,2.041,.016,.03,edge,roof);
+for (const sign of [-1,1]) {
+  const side = group(roof);
+  side.position.set(sign*1.021,0,1.023);
+  side.rotation.y = sign*Math.PI/2;
+  b(0,1.87,.004,.747,.026,.012,serviceTeal,side);
+  b(0,1.073,.007,.493,.218,.014,graphite,side);
+  for (let k=0;k<8;k++) b(0,.991+k*.023,.017,.455,.01,.013,edge,side);
+  instrumentPlate(side,0,1.722,.006,.292,'EFEM');
+  fasteners(side,[[-.33,.86,.002],[.33,.86,.002],[-.33,1.808,.002],[.33,1.808,.002]],.009,'z');
+  for (let k=0;k<4;k++) {
+    const lamp = b(sign*.93,1.185+k*.086,1.532,.045,.027,.008,[teal,edge,0xf0b146,0xc33630][k],front);
+    lamp.material.emissive.copy(lamp.material.color).multiplyScalar(.45);
+  }
+}
+for (const x of [-.6,0,.6]) {
+  const pod = x===0?front:fixed;
+  const studs = [];
+  for (const sign of [-1,1]) {
+    b(x+sign*.192,1.206,1.964,.026,.356,.021,edge,pod);
+    b(x+sign*.227,1.209,1.743,.012,.294,.302,0x274458,pod);
+    for (const end of [-1,1]) {
+      b(x+sign*.242,1.202+end*.093,1.733,.044,.035,.094,graphite,pod);
+      studs.push([x+sign*.182,1.438,1.74+end*.162]);
+    }
+    b(x+sign*.263,1.202,1.733,.021,.203,.07,edge,pod);
+    b(x+sign*.175,.541,1.733,.014,.705,.012,edge,fixed);
+  }
+  fasteners(pod,studs,.011);
+  b(x,1.486,1.742,.208,.014,.196,alu,pod);
+  b(x,1.449,1.742,.286,.016,.272,graphite,pod);
+  b(x,1.369,1.96,.343,.016,.011,serviceTeal,pod);
+  b(x,.957,1.987,.416,.021,.009,edge,fixed);
+  b(x,.078,1.57,.369,.109,.29,graphite,fixed);
+  for (const sign of [-1,1]) cy(x+sign*.139,.024,1.661,.034,.048,steel,fixed);
+  instrumentPlate(pod,x,1.192,1.969,.202,'FOUP  0'+(2+Math.round(x/.6)));
+}
+trimRing(tm,0,1.513,-.433,.462,.006,edge);
+trimRing(tm,0,1.514,-.433,.378,.006,alu);
+cy(0,1.523,-.433,.139,.021,steel,tm);
+cy(0,1.538,-.433,.111,.013,graphite,tm);
+boltCircle(tm,0,1.517,-.433,.537,16,.014);
+fasteners(tm,[-.254,.254].flatMap(x=>[.046,.534].map(z=>[x,1.445,z])),.015);
+
+// Light falloff across tall painted doors and the recess between the cabinets.
+const enamel = surfaceMap(64,512,ctx=>{
+  const shade = ctx.createLinearGradient(0,0,0,512);
+  shade.addColorStop(0,'#c5cbd2');
+  shade.addColorStop(.05,'#f5f7f9');
+  shade.addColorStop(.29,'#ffffff');
+  shade.addColorStop(.79,'#d2dbe3');
+  shade.addColorStop(1,'#acb7c0');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0,0,64,512);
+});
+for (const {g,id} of skins) {
+  if (id===5) continue;
+  g.traverse(part=>{
+    const dims = part.geometry?.parameters;
+    if (!dims || !part.material.isMeshStandardMaterial || dims.height<.65) return;
+    part.material.map = enamel;
+    if (id===3 && Math.abs(part.position.x)<.7) part.material.color.multiplyScalar(.71);
+  });
+}
+
+// The bevel, seal and two bolt patterns sit below the wafer transport plane.
+function flange(parent,x,y,z,inner,outer,height,color) {
+  const bevel = Math.min(.0025,height*.25);
+  const profile = [
+    [inner,-height],[outer-bevel,-height],[outer,-height+bevel],
+    [outer,-bevel],[outer-bevel,0],[inner+bevel,0],[inner,-bevel],[inner,-height]
+  ].map(([r,h])=>new T.Vector2(r,h));
+  return mesh(new T.LatheGeometry(profile,128),color,x,y,z,parent);
+}
+flange(pmDetail,P,1.69,0,.215,.291,.012,steel);
+flange(pmDetail,P,1.692,0,.222,.281,.004,alu);
+trimRing(pmDetail,P,1.693,0,.231,.0023,graphite);
+trimRing(pmDetail,P,1.693,0,.276,.0015,edge);
+boltCircle(pmDetail,P,1.695,0,.256,24,.009);
+flange(pmDetail,P,1.641,0,.284,.307,.016,steel);
+flange(pmDetail,P,1.569,0,.279,.306,.013,alu);
+trimRing(pmDetail,P,1.618,0,.303,.003,graphite);
+trimRing(pmDetail,P,1.581,0,.303,.002,steel);
+trimRing(pmDetail,P,1.684,0,.166,.0018,graphite);
+for (const part of parts) {
+  if (part.userData.n==='BaseRing') {
+    Object.assign(part.material,{metalness:.82,roughness:.24,envMapIntensity:.86});
+  }
+}
+for (const sign of [-1,1]) {
+  for (let i=0;i<3;i++) {
+    const x = sign*.21, z = -1.118-i*.061;
+    for (const y of [1.025,1.117]) {
+      mesh(new T.CylinderGeometry(.023,.023,.028,6),i===2?brass:steel,x,y,z,fixed);
+      cy(x,y-.017,z,.02,.006,graphite,fixed);
+    }
+  }
+  for (const x of [A,V]) {
+    b(x+sign*.201,1.29,0,.046,.019,.35,steel,S);
+  }
+}
+for (const x of [A,V]) {
+  flange(S,x,1.299,0,.131,.187,.018,steel);
+  boltCircle(S,x,1.301,0,.165,12,.008);
+  trimRing(S,x,1.53,0,.105,.004,alu);
+  trimRing(S,x,1.632,Z,.198,.004,graphite);
+  boltCircle(S,x,1.634,Z,.183,12,.006);
+  for (const radius of [.068,.119,.149]) trimRing(S,x,1.668,Z,radius,.0024,steel);
+  for (const sign of [-1,1]) {
+    const railX = x+sign*(x===A?.742:.648);
+    b(railX,1.282,-.281,.044,.006,1.63,edge,S);
+    b(railX,1.286,-.281,.017,.004,1.62,steel,S);
+    fasteners(S,[-1.06,-.56,-.06,.5].map(z=>[railX,1.29,z]),.008);
+  }
+}
+const baseShade = surfaceMap(256,256,ctx=>{
+  const radial = ctx.createRadialGradient(128,128,0,128,128,128);
+  radial.addColorStop(0,'#142839af');
+  radial.addColorStop(.65,'#1428398c');
+  radial.addColorStop(1,'#14283900');
+  ctx.fillStyle = radial;
+  ctx.fillRect(0,0,256,256);
+});
+for (const x of [A,V]) {
+  for (const [z,size] of [[0,.57],[Z,.71]]) {
+    const patch = decal(S,x,1.281,z,size,size,baseShade);
+    patch.rotation.x = -Math.PI/2;
+    Object.assign(patch.material,{transparent:true,depthWrite:false});
+    patch.raycast = ()=>{};
+  }
+}
+
+// Vacuum gauge, coupling collars, pump mounting hardware and valve bonnet.
+const dial = surfaceMap(384,384,ctx=>{
+  ctx.fillStyle = '#f2f5f7';
+  ctx.fillRect(0,0,384,384);
+  ctx.translate(192,192);
+  ctx.fillStyle = '#193140';
+  for (let i=0;i<=40;i++) {
+    ctx.save();
+    ctx.rotate((i-20)*.1105);
+    ctx.fillRect(-2,-172,i%5===0?6:3,i%5===0?28:14);
+    ctx.restore();
+  }
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 34px Arial';
+  ctx.fillText('Torr',0,92);
+  ctx.font = '28px Arial';
+  ctx.fillText('0',-105,80);
+  ctx.fillText('760',105,80);
+});
+const dialFace = new T.Mesh(new T.CircleGeometry(.051,64),new T.MeshBasicMaterial({map:dial,toneMapped:false}));
+dialFace.position.z = .0575;
+gauge.add(dialFace);
+mesh(new T.TorusGeometry(.054,.004,8,64),alu,0,0,.056,gauge);
+cy(0,0,.061,.006,.006,brass,gauge).rotation.x = Math.PI/2;
+for (const y of [.818,1.003,1.257]) boltCircle(vacDetail,L,y+.012,.558,.056,8,.005);
+for (const y of [.46,.682]) b(L,y,.678,.272,.018,.012,edge,vacDetail);
+instrumentPlate(vacDetail,L,.418,.681,.178,'DRY PUMP');
+instrumentPlate(vacDetail,L+.116,1.566,.281,.194,'LL  /  VAC');
+fasteners(vacDetail,[-1,1].flatMap(k=>[.44,.695].map(y=>[L+k*.134,y,.681])),.009,'z');
+for (const j of [-1,1]) {
+  const x = L+j*.281;
+  cy(x,1.614,.219,.028,.027,steel,vacDetail);
+  cy(x,1.63,.219,.024,.008,graphite,vacDetail);
+}
+
+const gasPanel = group(fixed);
+gasPanel.userData.zone = 7;
+gasPanel.position.set(-1.411,0,-.59);
+gasPanel.rotation.y = -Math.PI/2;
+for (let i=0;i<4;i++) {
+  const x = -.3+i*.2;
+  instrumentPlate(gasPanel,x,.8,.069,.103,'MFC '+(i+1));
+  for (const y of [.388,.526,.65,.938,1.128,1.204]) {
+    mesh(new T.CylinderGeometry(.026,.026,.024,6),steel,x,y,0,gasPanel);
+    cy(x,y+.014,0,.018,.006,brass,gasPanel);
+  }
+  for (const y of [.458,1.057]) {
+    mesh(new T.TorusGeometry(.033,.003,8,36),alu,x,y,.081,gasPanel);
+    b(x,y+.013,.085,.004,.021,.003,ivory,gasPanel);
+  }
+}
+fasteners(gasPanel,[-.391,.391].flatMap(x=>[.296,1.283].map(y=>[x,y,-.055])),.012,'z');
+
+const controlPanel = group(fixed);
+controlPanel.userData.zone = 8;
+controlPanel.position.set(1.08,0,-.59);
+controlPanel.rotation.y = Math.PI/2;
+b(0,.796,.044,1.205,1.071,.026,edge,controlPanel);
+for (const sign of [-1,1]) {
+  const x = sign*.426;
+  b(x,.801,.111,.298,.953,.104,alu,controlPanel);
+  b(x,1.165,.166,.255,.137,.012,graphite,controlPanel);
+  instrumentPlate(controlPanel,x,1.167,.175,.203,sign===1?'I / O':'24 V');
+  for (let i=0;i<6;i++) {
+    const y = .435+.112*i;
+    b(x,y,.17,.231,.081,.031,navy,controlPanel);
+    for (let k=-2;k<=2;k++) {
+      b(x+k*.038,y,.19,.023,.044,.012,k===0?brass:steel,controlPanel);
+    }
+  }
+  for (let i=0;i<4;i++) {
+    const offset = sign*(.533+i*.016);
+    const height = 1.047+i*.015;
+    pipe([[x,height,.145],[x,height,.193],[offset,height,.193],[offset,1.005,.18],
+      [offset,.437,.18],[offset,.383-i*.015,.184],[x,.383-i*.015,.189],[x,.383-i*.015,.141]],
+      .006,[graphite,0x386c93,graphite,0xab5431][i],controlPanel);
+  }
+}
+instrumentPlate(controlPanel,0,.863,.135,.297,'PLC  /  I/O');
+
+// Only batch static copies within the same assembly. Covers retain their pick targets.
+function batchHardware(parent) {
+  const copies = new Map();
+  for (const part of parent.children) {
+    if (!part.isMesh || part.isInstancedMesh || part.children.length || part.material.map) continue;
+    const {geometry,material} = part;
+    if (geometry.type!=='BoxGeometry' || !material.isMeshStandardMaterial) continue;
+    const key = [geometry.uuid,material.color.getHex(),material.emissive.getHex()].join(':');
+    if (!copies.has(key)) copies.set(key,[]);
+    copies.get(key).push(part);
+  }
+  for (const items of copies.values()) {
+    if (items.length<4) continue;
+    const first = items[0];
+    const batch = new T.InstancedMesh(first.geometry,first.material,items.length);
+    batch.castShadow = batch.receiveShadow = true;
+    items.forEach((part,index)=>{
+      part.updateMatrix();
+      batch.setMatrixAt(index,part.matrix);
+      parent.remove(part);
+      if (index) part.material.dispose();
+    });
+    parent.add(batch);
+  }
+}
+for (const parent of [fixed,front,roof,tm,controlPanel,gasPanel,...skins.filter(a=>a.id===3||a.id===4).map(a=>a.g)]) {
+  batchHardware(parent);
+}
+
  const pins=[[-.098,-.085],[.098,-.085],[0,.113]].map(([x,z])=>cy(P+x,1.68,z,.005,.07,alu));
  const wafer=group(),disc=cy(0,0,0,.15,.005,0x142857,wafer);
- let rim=mesh(new T.TorusGeometry(.149,.0035,8,72),0x8d9eae,0,.003,0,wafer);rim.rotation.x=Math.PI/2;rim.material.emissive.setHex(0x000000);disc.material.metalness=.63;disc.material.envMapIntensity=.18;
+ let rim=mesh(new T.TorusGeometry(.149,.0035,8,72),0x8d9eae,0,.003,0,wafer);rim.rotation.x=Math.PI/2;rim.material.emissive.setHex(0x000000);polishWafer(disc);
  b(.135,.005,0,.02,.004,.012,0xffffff,wafer);
  function robot(x,c){
  const arm=group(),rot=group(arm),upper=group(rot),fore=group(rot),wrist=group(rot);
@@ -5749,7 +6280,7 @@ function buildRoute(){
  for(let j=-4;j<=4;j++)for(let k=-4;k<=4;k++)if(j*j+k*k<=17){
   let a=b(j*.031,.0035,k*.031,.019,.001,.009,teal,wafer);regions.push(a);a.visible=false
  }
- const layers=Array.from({length:6},(_,i)=>{let a=cy(0,.004,0,.146-i*.001,.001,teal,wafer);a.visible=false;return a});
+ const layers=Array.from({length:6},(_,i)=>{let a=cy(0,.004,0,.146-i*.001,.001,teal,wafer);polishWafer(a);a.visible=false;return a});
  routeRender=()=>{
  
 
@@ -5773,8 +6304,8 @@ function buildRoute(){
  pins.forEach(a=>a.position.y=h-.0375);
  let pr=processPoint(step===4?u:step<4?0:1),heat=sim?.c.answer===3?0:pr.h,kind=profile[4];
  let progress=sim?.c.answer===2?0:pr.growth,sel=kind==='sg'||kind==='sp',stack=kind==='stack',oxide=kind==='ox';
- regions.forEach(a=>{a.visible=sel&&progress>0;a.scale.y=1+progress*1.4;a.material.color.setHex(kind==='sg'?0x1cc1b6:0x9664ee)});
- layers.forEach((a,i)=>{let level=Math.min(1,Math.max(0,6*progress-i));a.visible=stack&&level>0;a.position.y=.003+i*.00085+.00043*level;a.scale.y=level*.85;a.material.color.setHex(i%2?0xb9cde6:0x148981)});
+ regions.forEach(a=>{a.visible=sel&&progress>0;a.scale.y=1+progress*1.4;a.material.color.setHex(kind==='sg'?0x1cc1b6:0x9664ee).convertSRGBToLinear()});
+ layers.forEach((a,i)=>{let level=Math.min(1,Math.max(0,6*progress-i));a.visible=stack&&level>0;a.position.y=.003+i*.00085+.00043*level;a.scale.y=level*.85;a.material.color.setHex(i%2?0xb9cde6:0x148981).convertSRGBToLinear()});
  labels[4][0]=ambient?'受控气氛机械手':'真空机械手';tags[4].textContent=labels[4][0];
  
  film.visible=routing&&oxide&&progress>0;film.position.set(wa[0],wa[1]+.003,wa[2]);film.scale.y=.12+.45*progress;film.material.color.setHex(0x687add);film.material.emissive.setRGB(.69*heat,.14*heat,.1);
@@ -5788,7 +6319,7 @@ function buildRoute(){
   for(let a of backOff)a.visible=false;
   for(let a of backLamps)a.material.emissive.setRGB(heat,.35*heat,.03)
  }
- disc.material.emissive.setRGB(isRTP?heat:.03,isRTP?.19*heat:(step===4?.35*f(.2,.78):step>4?.35:0),isRTP?0:.14);
+ disc.material.emissive.setRGB(.003,.006+.026*progress,.012);
  let outer=step===1?windowed(.38,.53,.91,1):step===8?windowed(0,.09,.45,.54):0;
  let inner=step===3?windowed(0,.09,.45,.54):step===6?windowed(.4,.53,.91,1):0;
  let door=step===3?windowed(.45,.55,.91,1):step===5?windowed(0,.09,.45,.55):0;
@@ -5806,7 +6337,7 @@ function buildRoute(){
  $('joint').textContent=spec?(u<.08?'准备取片':u<.235?'伸臂取片':u<.285?'托起晶圆':u<.385?'收臂':u<.615?'转向':u<.715?'伸臂送片':u<.765?'落片交接':u<.92?'空载收臂':'关门确认'):stageTitles[step];
  if(routeMode===2){let dest=new T.Vector3(...wa);cam.position.add(dest.clone().sub(o.target));o.target.copy(dest);o.update()}
  cam.updateMatrixWorld();labels[7]=['◆ 晶圆',wa[0],wa[1]+.1,wa[2]];
- labels.forEach((item,k)=>{let v=new T.Vector3(...item.slice(1)).project(cam),el=tags[k];if(k===7)el.textContent='◆';el.style.left=(v.x+1)*50+'%';el.style.top=(1-v.y)*50+'%';el.style.display=((k<7&&!annotations)||v.z>1||v.z<0||v.y<-.55||v.y>.79)?'none':'block';el.style.background=k===7?'#006ccb':'#163746e8'});
+ labels.forEach((item,k)=>{let v=new T.Vector3(...item.slice(1)).project(cam),el=tags[k];if(k===7)el.textContent='◆';el.style.left=(v.x+1)*50+'%';el.style.top=(1-v.y)*50+'%';el.style.display=((k<7&&!annotations)||(k===7&&!annotations&&!drawPath&&(cleanView||(!off[0]&&!skinMode)))||v.z>1||v.z<0||v.y<-.55||v.y>.79)?'none':'block';el.style.background=k===7?'#006ccb':'#163746e8'});
  $('phase').textContent=numModel()+'　'+(step+1)+' / 9　'+stageTitles[step];$('spoken').textContent=rtText[step];
  $('timer').textContent=Math.floor(routeTime*10)+' / 90 秒';$('scrub').value=Math.round(routeTime*1000);
  Array.from($('station').children).forEach((a,i)=>a.classList.toggle('sel',i===step));
@@ -5814,12 +6345,12 @@ function buildRoute(){
  studioFrame(step,u,wa,pressure,disc);detail(wa,step,u);r.render(s,cam)
  }
 }
-function routeCam(m){viewShift();routeMode=m;o.target.set(-2.1,isRTP?1.05:1.55,0);if(m===3)o.target.set(-2.66,1.56,-.27);let d=m===3?new T.Vector3(-.19,7.17,1.86):m===2?new T.Vector3(-.63,1.88,2.26):m===1?new T.Vector3(0,9.3,.01):new T.Vector3(-7.25,8.35,9.88);const b=$('sceneBox').getBoundingClientRect();
+function routeCam(m){viewShift();routeMode=m;o.target.set(-2.1,isRTP?1.05:1.55,0);if(m===0)o.target.y=1.83;if(m===3)o.target.set(-2.66,1.56,-.27);let d=m===3?new T.Vector3(-.19,7.17,1.86):m===2?new T.Vector3(-.63,1.88,2.26):m===1?new T.Vector3(0,9.3,.01):new T.Vector3(-10.9,6.3,7.4);const b=$('sceneBox').getBoundingClientRect();
  currentView=m;const scale=focusRatio=fitFactor(m);
  cam.position.copy(o.target).add(d.multiplyScalar(scale));o.update();dirty=true;
  Array.from($('quick').children).forEach((el,i)=>el.classList.toggle('sel',m===[0,1,3,2][i]))
 }
-function routeStart(){phoneLayout(false);voice.pause();running=false;clearStudy();lesson=-1;travel=null;routing=true;routeTime=0;routePlay=false;rtAudio.pause();rtAudio.currentTime=0;document.body.classList.remove('study');document.body.classList.add('route');select(null);playing=false;thermal=false;dots.forEach(d=>d.a.visible=false);rings.forEach(a=>a.visible=false);if(!routeScene)buildRoute();routeScene.visible=true;showPlant();routeCam(0)}
+function routeStart(){floor.position.y=-.331;phoneLayout(false);voice.pause();running=false;clearStudy();lesson=-1;travel=null;routing=true;routeTime=0;routePlay=false;rtAudio.pause();rtAudio.currentTime=0;document.body.classList.remove('study');document.body.classList.add('route');select(null);playing=false;thermal=false;dots.forEach(d=>d.a.visible=false);rings.forEach(a=>a.visible=false);if(!routeScene)buildRoute();routeScene.visible=true;showPlant();routeCam(0)}
 function routeStop(){cam.clearViewOffset();rtAudio.pause();routing=false;routePlay=false;parkCell();restoreSkin();document.body.classList.remove('route')}
 function seekRoute(t,go){if(lockUI())return;rtAudio.pause();routeTime=Math.max(0,Math.min(9,t));rtAudio.currentTime=routeTime*10;routePlay=go&&routeTime<9;if(routePlay)rtAudio.play().catch(e=>{if(e.name!=='AbortError'){routePlay=false;dirty=true}});dirty=true}
 function routeTick(){if(mark3d?.visible&&performance.now()>=selectTimeout)dirty=true;if(cam.view&&cam.view.enabled&&(cam.view.fullWidth!==innerWidth||cam.view.fullHeight!==innerHeight))viewShift();coverTick();if(routePlay){routeTime=Math.min(9,rtAudio.currentTime/10);dirty=true}simTick();if(dirty){dirty=false;routeRender()}}
@@ -6157,8 +6688,9 @@ function pointSys(){
  $('partList').onchange=e=>{let n=+e.target.value;pointPart(n);$('partText').scrollIntoView({block:'nearest'});if(n>6)inspectAt(n);else if(n===3||n===6)inspectAt(n===3?4:5);else routeCam(3)};pointPart(3)
 }
 function bayCam(n){
-  routeCam(0);currentView=n;focusRatio=fitFactor(n);o.target.set(-1.17,1.22,n===7?-2.28:1.84);
-  cam.position.copy(o.target).add(new T.Vector3(-1.9,1.2,n===7?-5.1:5.1).multiplyScalar(focusRatio));o.update();dirty=true
+  routeCam(0);currentView=n;focusRatio=fitFactor(n);
+  o.target.set(-1.17,1.01,n===7?-2.35:2.21);
+  cam.position.copy(o.target).add(new T.Vector3(-.89,.59,n===7?-4.35:4.35).multiplyScalar(focusRatio));o.update();dirty=true
  }
  function updateSys(t){
  let v=t>=20&&t<30,gas=t>=43.2&&t<47.2,h=processPoint(Math.max(0,Math.min(1,(t-40)/10))).h;
